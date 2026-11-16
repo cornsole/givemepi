@@ -74,9 +74,8 @@ public:
     /**
      * @brief Chunk 저장
      * 
-     * @param metadata chunk 메타데이터
-     * @param data chunk 데이터 (uncompressed)
-     * @return 저장된 chunk ID
+     * @param chunk logical runtime chunk
+     * @return durably stored metadata with actual size and checksum
      * 
      * - temporary file 로 작성
      * - checksum 계산
@@ -84,7 +83,7 @@ public:
      * - atomic rename 로 최종 파일 생성
      * - directory fsync
      */
-    ChunkId store(const Chunk& chunk);
+    ChunkMetadata store(const Chunk& chunk);
 
     /**
      * @brief Chunk 조회

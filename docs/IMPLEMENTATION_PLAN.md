@@ -2476,6 +2476,98 @@ formats.
 Begin PR-0042 at its Work Sequence step 1 using the revised verification
 formula and `bbp_sample_count` input.
 
+## PR-0049: Segmented Runtime Chunk Storage
+
+### Status
+
+Completed on 2026-11-16. Commit as PR-0049 without push. The production
+billion-digit resume remains an operator validation; automated acceptance used
+the approved 1.1 GiB synthetic logical node.
+
+### Goal
+
+Store and reload one logical runtime P/Q/T node larger than 1 GiB without a
+payload-sized temporary allocation or one oversized LZ4 call. Preserve
+checkpoint format version 1 and the existing durable leaf frontier.
+
+### Fixed Design
+
+- `StorageMergeCoordinator::observeResidentNodes` computes resident bytes from
+  `GMPSerialization::magnitudeSize`; it performs no serialization or
+  compression.
+- Runtime chunk format version 2 keeps one logical file and one index entry per
+  node. Its payload is a sequence of at most 64 MiB records. Each record stores
+  uncompressed/stored lengths, raw-or-LZ4 encoding, and CRC32C.
+- P/Q/T canonical signed magnitudes stream directly between GMP limbs and
+  segment buffers. No whole-magnitude or combined P/Q/T byte vector is
+  allocated. Time is O(N); auxiliary memory is O(64 MiB) per I/O worker.
+- LZ4 is applied independently per segment. A segment whose compressed form is
+  not smaller is stored raw.
+- Writers use a temporary file, incremental checksum, file fsync, atomic
+  rename, directory fsync, and only then publish the index.
+- New writes use format 2. Reads accept formats 1 and 2. Index format 1 remains
+  readable and stores 64-bit logical totals; its entry validation accepts
+  runtime chunk formats 1 and 2. Format-1 size limits remain unchanged.
+- Asynchronous write completion returns the actual stored-byte total for
+  eviction accounting and telemetry.
+
+### New Files
+
+- `include/storage/SegmentedChunkCodec.hpp`: format-2 layout and bounded
+  streaming read/write API.
+- `src/storage/SegmentedChunkCodec.cpp`: segment compression, CRC32C, GMP
+  streaming, and file codec.
+- `tests/storage/SegmentedChunkCodecTest.cpp`: segment boundary, raw fallback,
+  compatibility, corruption, truncation, and atomicity coverage.
+
+### Work Sequence
+
+1. Check runtime write/read/index/async contracts and format-1 tests.
+2. Add the three approved files and CMake targets.
+3. Implement format-2 GMP magnitude streaming and segment records.
+4. Integrate atomic `ChunkStore`, `StorageManager`, async writer/reader,
+   index accounting, adapter, and merge coordinator paths.
+5. Replace resident-size observation metadata creation with size-only
+   arithmetic.
+6. Add deterministic small-segment tests and retain format-1 decode coverage.
+7. Build all Debug targets and run CTest with 13 jobs.
+8. Release benchmark compressible and incompressible 64/256 MiB payloads,
+   then store/reload a 1.1 GiB synthetic logical node and record peak RSS.
+9. Verify a smaller π run retains its canonical and verification SHA-256.
+10. Update README, CHECKLIST, CHANGELOG, DECISIONS, ROADMAP, and this plan.
+11. Commit as PR-0049. Do not push.
+
+### Acceptance
+
+- A logical P/Q/T payload larger than 1 GiB stores and reloads exactly.
+- Every compression call receives at most 64 MiB and peak auxiliary memory is
+  independent of logical node size.
+- A malformed, reordered, missing, or checksum-invalid segment is rejected
+  before its bytes enter the reconstructed GMP value.
+- Failed writes leave no indexed partial node and preserve an existing
+  committed node.
+- Existing format-1 runtime chunks and checkpoint format-1 files remain
+  readable.
+- Full Debug build and CTest pass; benchmark results and hashes are recorded.
+
+### Verification Results
+
+- All 72 Debug CTest targets pass with 13 jobs.
+- Release LZ4 cold round trips passed for compressible and incompressible
+  64 MiB and 256 MiB profiles. Stored sizes were 0.25/44.83 MiB and
+  1.00/179.33 MiB respectively.
+- A 1,127 MiB compressible logical node stored and reloaded in 2.33 seconds;
+  peak process RSS was 4,512 MiB and the stored payload was 4.42 MiB.
+- A 10,000,000-digit Release run retained canonical output SHA-256
+  `000ef6ea6a6996252017f7a7698d386bfb5fe9539493c7667cc99a6d6e96b6f1`
+  and verification SHA-256
+  `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
+
+### Next Contributor TODO
+
+Run the preserved billion-digit checkpoint frontier with the PR-0049 binary.
+Do not change checkpoint format 1 or treat runtime chunks as resume evidence.
+
 ## Future Plan: Bounded-Memory Large Calculation (PR-0043 to PR-0047)
 
 ### Status

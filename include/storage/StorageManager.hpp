@@ -39,6 +39,11 @@ public:
     ChunkId store(const Chunk& chunk);
     [[nodiscard]] std::optional<Chunk> load(const ChunkIdentity& identity) const;
     [[nodiscard]] bool contains(const ChunkIdentity& identity) const noexcept;
+    /// Returns the indexed stored payload bytes for one durable logical chunk.
+    /// Time complexity: O(log n). Memory complexity: O(1).
+    [[nodiscard]] std::optional<std::uint64_t> storedSize(
+        const ChunkIdentity& identity
+    ) const noexcept;
     bool remove(const ChunkIdentity& identity);
 
     [[nodiscard]] StorageSnapshot snapshot(

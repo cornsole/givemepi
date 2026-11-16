@@ -31,6 +31,7 @@ enum class ChunkChecksumAlgorithm : std::uint16_t
 
 inline constexpr std::uint16_t chunkFormatVersion = 1;
 inline constexpr std::uint64_t maxChunkPayloadBytes = 1ULL << 30;
+inline constexpr std::uint16_t segmentedChunkFormatVersion = 2;
 
 
 struct ChunkIdentity

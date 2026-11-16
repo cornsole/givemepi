@@ -1,5 +1,7 @@
 #include "storage/BinaryNodeChunkAdapter.hpp"
 
+#include "storage/SegmentedChunkCodec.hpp"
+
 #include <limits>
 #include <stdexcept>
 
@@ -35,11 +37,17 @@ Chunk BinaryNodeChunkAdapter::toChunk(
     const auto identity = ChunkIdentity::create(computation, location);
 
     return Chunk{
-        ChunkCodec::createMetadata(
-            identity, node.P(), node.Q(), node.T(), compression),
+        SegmentedChunkCodec::metadataFor(
+            identity,
+            node.P(),
+            node.Q(),
+            node.T(),
+            compression
+        ),
         node.P(),
         node.Q(),
-        node.T()};
+        node.T()
+    };
 }
 
 binary::BinaryNode BinaryNodeChunkAdapter::toBinaryNode(const Chunk& chunk)

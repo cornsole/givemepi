@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(
     PiEngine
-    VERSION 0.13.0
+    VERSION 0.14.0
     DESCRIPTION "High Performance Pi Calculator"
     LANGUAGES CXX
 )
@@ -78,6 +78,7 @@ if(ENABLE_BENCHMARKS)
         src/storage/NodeLifecycle.cpp
         src/storage/StorageManager.cpp
         src/storage/ChunkStore.cpp
+        src/storage/SegmentedChunkCodec.cpp
         src/storage/ChunkIndex.cpp
         src/storage/ChunkCodec.cpp
         src/storage/CompressionCodec.cpp
@@ -113,6 +114,7 @@ if(ENABLE_BENCHMARKS)
         src/storage/AsyncReader.cpp
         src/storage/StorageManager.cpp
         src/storage/ChunkStore.cpp
+        src/storage/SegmentedChunkCodec.cpp
         src/storage/ChunkIndex.cpp
         src/storage/ChunkCodec.cpp
         src/storage/CompressionCodec.cpp
@@ -133,6 +135,7 @@ if(ENABLE_BENCHMARKS)
         benchmarks/storage/StorageThroughputBenchmark.cpp
         src/storage/StorageManager.cpp
         src/storage/ChunkStore.cpp
+        src/storage/SegmentedChunkCodec.cpp
         src/storage/ChunkIndex.cpp
         src/storage/ChunkCodec.cpp
         src/storage/CompressionCodec.cpp
@@ -220,6 +223,7 @@ set(PI_ENGINE_SOURCES
     src/storage/StorageManager.cpp
     src/storage/RuntimeStorageSession.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -939,6 +943,7 @@ target_include_directories(compression-codec-test
 add_executable(chunk-store-test
     tests/storage/ChunkStoreTest.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
     src/storage/StoragePolicy.cpp
@@ -963,6 +968,7 @@ add_executable(storage-manager-test
     tests/storage/StorageManagerTest.cpp
     src/storage/StorageManager.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -997,6 +1003,7 @@ add_executable(binary-node-chunk-adapter-test
     tests/storage/BinaryNodeChunkAdapterTest.cpp
     src/storage/BinaryNodeChunkAdapter.cpp
     src/storage/ChunkCodec.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/CompressionCodec.cpp
     src/storage/ChunkTypes.cpp
     src/checkpoint/CRC32C.cpp
@@ -1033,6 +1040,7 @@ add_executable(storage-merge-coordinator-test
     src/storage/NodeLifecycle.cpp
     src/storage/StorageManager.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -1072,6 +1080,7 @@ add_executable(async-writer-contract-test
     src/storage/AsyncWriter.cpp
     src/storage/StorageManager.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -1094,6 +1103,7 @@ add_executable(async-writer-test
     src/storage/AsyncWriter.cpp
     src/storage/StorageManager.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -1116,6 +1126,7 @@ add_executable(async-reader-test
     src/storage/AsyncReader.cpp
     src/storage/StorageManager.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkIndex.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
@@ -1136,6 +1147,7 @@ target_link_libraries(async-reader-test PRIVATE gmp Threads::Threads)
 add_executable(eviction-planner-test
     tests/storage/EvictionPlannerTest.cpp
     src/storage/ChunkStore.cpp
+    src/storage/SegmentedChunkCodec.cpp
     src/storage/ChunkCodec.cpp
     src/storage/CompressionCodec.cpp
     src/storage/StoragePolicy.cpp
@@ -1167,6 +1179,25 @@ target_include_directories(chunk-index-test
     PRIVATE
         include
 )
+
+add_executable(segmented-chunk-codec-test
+    tests/storage/SegmentedChunkCodecTest.cpp
+    src/storage/SegmentedChunkCodec.cpp
+    src/storage/ChunkTypes.cpp
+    src/checkpoint/CRC32C.cpp
+    src/checkpoint/GMPSerialization.cpp
+    src/checkpoint/CheckpointTypes.cpp
+    src/chudnovsky/PrecisionPolicy.cpp
+    src/bigint/GMPInteger.cpp
+)
+
+add_test(
+    NAME SegmentedChunkCodecTest
+    COMMAND segmented-chunk-codec-test
+)
+
+target_include_directories(segmented-chunk-codec-test PRIVATE include)
+target_link_libraries(segmented-chunk-codec-test PRIVATE gmp lz4)
 
 add_executable(chunk-codec-test
     tests/storage/ChunkCodecTest.cpp

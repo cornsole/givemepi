@@ -1,9 +1,12 @@
 #include "storage/ChunkStore.hpp"
 
 #include "checkpoint/AtomicFileCommit.hpp"
+#include "storage/SegmentedChunkCodec.hpp"
+
 #include "storage/StorageTiming.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cerrno>
 #include <fcntl.h>
@@ -62,6 +65,24 @@ std::vector<std::uint8_t> readFile(const std::filesystem::path& path)
     if (!in || in.gcount() != static_cast<std::streamsize>(bytes.size()))
         throw std::runtime_error("cannot read complete chunk file: " + path.string());
     return bytes;
+}
+
+std::uint16_t readFormatVersion(const std::filesystem::path& path)
+{
+    std::ifstream input(path, std::ios::binary);
+    std::array<std::uint8_t, 10> prefix{};
+    input.read(
+        reinterpret_cast<char*>(prefix.data()),
+        static_cast<std::streamsize>(prefix.size())
+    );
+    if (input.gcount() != static_cast<std::streamsize>(prefix.size()))
+    {
+        throw std::invalid_argument("Truncated runtime chunk");
+    }
+    return static_cast<std::uint16_t>(
+        static_cast<std::uint16_t>(prefix[8]) << 8
+        | static_cast<std::uint16_t>(prefix[9])
+    );
 }
 }
 
@@ -139,65 +160,121 @@ void ChunkStore::cleanupTemporaryFiles()
     for (const auto& path : listTemporaryFiles()) removeTemporaryFile(path);
 }
 
-ChunkId ChunkStore::store(const Chunk& chunk)
+ChunkMetadata ChunkStore::store(const Chunk& chunk)
 {
     chunk.metadata.validate();
     if (chunk.metadata.compression != policy_.compression)
-        throw std::invalid_argument("chunk compression does not match storage policy");
+    {
+        throw std::invalid_argument(
+            "chunk compression does not match storage policy"
+        );
+    }
 
-    const auto encoded = ChunkCodec::encode(chunk, timing_);
     const ChunkId id = chunk.metadata.identity.deterministicFilename();
     const auto target = chunkPath(id);
     const auto temp = createTemporaryFile(target);
+    ChunkMetadata committed = chunk.metadata;
     try
     {
         const auto fileWriteStarted = std::chrono::steady_clock::now();
-        std::ofstream out(temp, std::ios::binary);
-        if (!out) throw std::runtime_error("cannot create temporary chunk");
-        out.write(reinterpret_cast<const char*>(encoded.data()), static_cast<std::streamsize>(encoded.size()));
-        out.close();
-        if (!out) throw std::runtime_error("cannot write temporary chunk");
+        if (chunk.metadata.formatVersion
+            == SegmentedChunkCodec::formatVersion)
+        {
+            committed = SegmentedChunkCodec::write(temp, chunk, timing_);
+        }
+        else if (chunk.metadata.formatVersion == ChunkCodec::formatVersion)
+        {
+            const auto encoded = ChunkCodec::encode(chunk, timing_);
+            std::ofstream output(temp, std::ios::binary);
+            if (!output)
+            {
+                throw std::runtime_error("cannot create temporary chunk");
+            }
+            output.write(
+                reinterpret_cast<const char*>(encoded.data()),
+                static_cast<std::streamsize>(encoded.size())
+            );
+            output.close();
+            if (!output)
+            {
+                throw std::runtime_error("cannot write temporary chunk");
+            }
+        }
+        else
+        {
+            throw std::invalid_argument("unsupported runtime chunk format");
+        }
         if (timing_ != nullptr)
+        {
             StorageTiming::add(
                 timing_->storeFileWriteNs,
-                std::chrono::steady_clock::now() - fileWriteStarted);
+                std::chrono::steady_clock::now() - fileWriteStarted
+            );
+        }
         const auto fileSyncStarted = std::chrono::steady_clock::now();
         syncFile(temp);
         if (timing_ != nullptr)
+        {
             StorageTiming::add(
                 timing_->storeFileSyncNs,
-                std::chrono::steady_clock::now() - fileSyncStarted);
+                std::chrono::steady_clock::now() - fileSyncStarted
+            );
+        }
         const auto renameStarted = std::chrono::steady_clock::now();
-        if (!atomicRename(temp, target)) throw std::runtime_error("cannot publish chunk atomically");
+        if (!atomicRename(temp, target))
+        {
+            throw std::runtime_error("cannot publish chunk atomically");
+        }
         if (timing_ != nullptr)
+        {
             StorageTiming::add(
                 timing_->storeRenameNs,
-                std::chrono::steady_clock::now() - renameStarted);
+                std::chrono::steady_clock::now() - renameStarted
+            );
+        }
         const auto directorySyncStarted = std::chrono::steady_clock::now();
         syncDirectory();
         if (timing_ != nullptr)
+        {
             StorageTiming::add(
                 timing_->storeDirectorySyncNs,
-                std::chrono::steady_clock::now() - directorySyncStarted);
+                std::chrono::steady_clock::now() - directorySyncStarted
+            );
+        }
     }
     catch (...)
     {
         removeTemporaryFile(temp);
         throw;
     }
-    return id;
+    return committed;
 }
 
 std::optional<Chunk> ChunkStore::load(ChunkId chunkId) const
 {
     const auto path = chunkPath(std::move(chunkId));
-    if (!std::filesystem::is_regular_file(path)) return std::nullopt;
+    if (!std::filesystem::is_regular_file(path))
+    {
+        return std::nullopt;
+    }
+    const std::uint16_t version = readFormatVersion(path);
+    if (version == SegmentedChunkCodec::formatVersion)
+    {
+        return SegmentedChunkCodec::read(path, timing_);
+    }
+    if (version != ChunkCodec::formatVersion)
+    {
+        throw std::invalid_argument("Unsupported runtime chunk format");
+    }
     const auto readStarted = std::chrono::steady_clock::now();
     const auto bytes = readFile(path);
     if (timing_ != nullptr)
+    {
         StorageTiming::add(
             timing_->loadFileReadNs,
-            std::chrono::steady_clock::now() - readStarted);
+            std::chrono::steady_clock::now() - readStarted
+        );
+    }
     return ChunkCodec::decode(bytes, timing_);
 }
 
@@ -234,55 +311,68 @@ std::vector<std::pair<std::filesystem::path, std::uint64_t>> ChunkStore::listAll
 bool ChunkStore::verifyChunkIntegrity(ChunkId chunkId) const
 {
     const auto expectedId = chunkId;
-    const auto path = chunkPath(chunkId);
-    if (!std::filesystem::is_regular_file(path)) throw std::runtime_error("chunk not found");
+    if (!contains(chunkId))
+    {
+        throw std::runtime_error("chunk not found");
+    }
     try
     {
-        const auto readStarted = std::chrono::steady_clock::now();
-        const auto bytes = readFile(path);
-        if (timing_ != nullptr)
-            StorageTiming::add(
-                timing_->loadFileReadNs,
-                std::chrono::steady_clock::now() - readStarted);
-        const Chunk decoded = ChunkCodec::decode(bytes, timing_);
-        if (decoded.metadata.identity.deterministicFilename() != expectedId)
-            throw std::runtime_error("chunk identity does not match filename");
-        if (decoded.metadata.compression != policy_.compression)
-            throw std::runtime_error("chunk compression does not match storage policy");
+        const auto decoded = load(std::move(chunkId));
+        if (!decoded.has_value())
+        {
+            throw std::runtime_error("chunk not found");
+        }
+        if (decoded->metadata.identity.deterministicFilename() != expectedId)
+        {
+            throw std::runtime_error(
+                "chunk identity does not match filename"
+            );
+        }
+        if (decoded->metadata.compression != policy_.compression)
+        {
+            throw std::runtime_error(
+                "chunk compression does not match storage policy"
+            );
+        }
         return true;
     }
     catch (const std::exception& error)
     {
-        throw std::runtime_error(std::string("chunk integrity check failed: ") + error.what());
+        throw std::runtime_error(
+            std::string("chunk integrity check failed: ") + error.what()
+        );
     }
 }
 
 std::optional<Chunk> ChunkStore::reloadAndVerify(ChunkId chunkId) const
 {
     const auto expectedId = chunkId;
-    const auto path = chunkPath(std::move(chunkId));
-    if (!std::filesystem::is_regular_file(path)) return std::nullopt;
-
-    const auto readStarted = std::chrono::steady_clock::now();
-    const auto bytes = readFile(path);
-    if (timing_ != nullptr)
-        StorageTiming::add(
-            timing_->loadFileReadNs,
-            std::chrono::steady_clock::now() - readStarted);
-
     try
     {
-        auto decoded = ChunkCodec::decode(bytes, timing_);
-        if (decoded.metadata.identity.deterministicFilename() != expectedId)
-            throw std::runtime_error("chunk identity does not match filename");
-        if (decoded.metadata.compression != policy_.compression)
-            throw std::runtime_error("chunk compression does not match storage policy");
+        auto decoded = load(std::move(chunkId));
+        if (!decoded.has_value())
+        {
+            return std::nullopt;
+        }
+        if (decoded->metadata.identity.deterministicFilename() != expectedId)
+        {
+            throw std::runtime_error(
+                "chunk identity does not match filename"
+            );
+        }
+        if (decoded->metadata.compression != policy_.compression)
+        {
+            throw std::runtime_error(
+                "chunk compression does not match storage policy"
+            );
+        }
         return decoded;
     }
     catch (const std::exception& error)
     {
         throw std::runtime_error(
-            std::string("chunk integrity check failed: ") + error.what());
+            std::string("chunk integrity check failed: ") + error.what()
+        );
     }
 }
 

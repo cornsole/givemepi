@@ -32,11 +32,12 @@ int main()
     policy.validate();
     StorageTiming timing;
     ChunkStore store(policy, &timing);
-    const auto id = store.store(chunk);
+    const auto committed = store.store(chunk);
+    const auto id = committed.identity.deterministicFilename();
 
     const auto loaded = store.load(id);
     if (!store.contains(id) || !loaded.has_value()
-        || loaded->metadata != metadata
+        || loaded->metadata != committed
         || loaded->p.compare(p) != 0 || loaded->q.compare(q) != 0
         || loaded->t.compare(t) != 0
         || !store.reloadAndVerify(id).has_value())
@@ -76,7 +77,9 @@ int main()
     const auto compressedMetadata = ChunkCodec::createMetadata(
         chunkIdentity, p, q, t, CompressionAlgorithm::lz4);
     const Chunk compressedChunk{compressedMetadata, p, q, t};
-    const auto compressedId = compressedStore.store(compressedChunk);
+    const auto compressedCommitted = compressedStore.store(compressedChunk);
+    const auto compressedId =
+        compressedCommitted.identity.deterministicFilename();
     const auto compressedLoaded = compressedStore.reloadAndVerify(compressedId);
     if (!compressedLoaded.has_value()
         || compressedLoaded->metadata.compression != CompressionAlgorithm::lz4

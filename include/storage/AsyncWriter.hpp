@@ -70,6 +70,8 @@ public:
     [[nodiscard]] AsyncWriteState state() const noexcept;
     [[nodiscard]] bool hasDurableCopy() const noexcept;
     [[nodiscard]] std::optional<std::string> error() const;
+    /// Returns actual stored payload bytes after durable completion.
+    [[nodiscard]] std::optional<std::uint64_t> storedBytes() const noexcept;
 
     /// Waits until the request reaches stored, failed, or cancelled.
     void wait() const;

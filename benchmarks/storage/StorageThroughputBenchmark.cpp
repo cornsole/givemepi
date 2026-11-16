@@ -1,6 +1,7 @@
 #include "bigint/GMPInteger.hpp"
 #include "chudnovsky/PrecisionPolicy.hpp"
 #include "storage/StorageManager.hpp"
+#include "storage/SegmentedChunkCodec.hpp"
 #include "storage/StorageTiming.hpp"
 
 #include <chrono>
@@ -11,6 +12,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <sys/resource.h>
 #include <unistd.h>
@@ -47,6 +49,34 @@ bool warmCache(int argc, char* argv[])
     throw std::invalid_argument("cache mode must be cold or warm");
 }
 
+enum class DataProfile
+{
+    compressible,
+    incompressible
+};
+
+DataProfile parseDataProfile(int argc, char* argv[])
+{
+    if (argc < 6 || std::string_view(argv[5]) == "incompressible")
+    {
+        return DataProfile::incompressible;
+    }
+    if (std::string_view(argv[5]) == "compressible")
+    {
+        return DataProfile::compressible;
+    }
+    throw std::invalid_argument(
+        "data profile must be compressible or incompressible"
+    );
+}
+
+std::string_view toString(DataProfile profile) noexcept
+{
+    return profile == DataProfile::compressible
+        ? "compressible"
+        : "incompressible";
+}
+
 double seconds(std::chrono::steady_clock::duration duration)
 {
     return std::chrono::duration<double>(duration).count();
@@ -77,6 +107,7 @@ int main(int argc, char* argv[])
         const std::uint64_t targetMiB = parseTargetMiB(argc, argv);
         const auto compression = parseCompression(argc, argv);
         const bool warm = warmCache(argc, argv);
+        const DataProfile profile = parseDataProfile(argc, argv);
         const std::uint64_t targetBytes = targetMiB * 1024ULL * 1024ULL;
         // Three values of 10^digits occupy approximately 1.25 * digits bytes
         // after GMP export. Add a margin so the measured payload is near target.
@@ -90,13 +121,27 @@ int main(int argc, char* argv[])
             BlockLocation::create(0, 4, 0, computation));
 
         pi::bigint::GMPInteger p;
-        p.setPowerOfTen(decimalDigits);
-        pi::bigint::GMPInteger q(p);
-        q.sub(pi::bigint::GMPInteger(1));
-        pi::bigint::GMPInteger t(p);
-        t.add(pi::bigint::GMPInteger(1));
+        pi::bigint::GMPInteger q;
+        pi::bigint::GMPInteger t;
+        if (profile == DataProfile::compressible)
+        {
+            const auto bitsPerValue = static_cast<mp_bitcnt_t>(
+                std::max<std::uint64_t>(24, targetBytes * 8 / 3)
+            );
+            mpz_setbit(*p.raw(), bitsPerValue - 1);
+            mpz_setbit(*q.raw(), bitsPerValue - 9);
+            mpz_setbit(*t.raw(), bitsPerValue - 17);
+        }
+        else
+        {
+            p.setPowerOfTen(decimalDigits);
+            q.set(p);
+            q.sub(pi::bigint::GMPInteger(1));
+            t.set(p);
+            t.add(pi::bigint::GMPInteger(1));
+        }
         const Chunk chunk{
-            ChunkCodec::createMetadata(identity, p, q, t, compression),
+            SegmentedChunkCodec::metadataFor(identity, p, q, t, compression),
             p, q, t};
 
         const auto directory = parseDirectory(argc, argv);
@@ -112,6 +157,11 @@ int main(int argc, char* argv[])
         StorageManager manager(policy, &timing);
         const auto storeStarted = std::chrono::steady_clock::now();
         const ChunkId id = manager.store(chunk);
+        const auto storedSize = manager.storedSize(identity);
+        if (!storedSize.has_value())
+        {
+            throw std::runtime_error("stored chunk size is not indexed");
+        }
         const auto storeFinished = std::chrono::steady_clock::now();
         std::optional<Chunk> loaded;
         StorageTiming measuredLoadTiming;
@@ -165,14 +215,15 @@ int main(int argc, char* argv[])
         std::cout << std::fixed << std::setprecision(2)
                   << "target_mib=" << targetMiB
                   << " compression=" << toString(compression)
+                  << " data_profile=" << toString(profile)
                   << " cache_mode=" << (warm ? "warm" : "cold")
-                  << " encoded_mib=" << mib(chunk.metadata.storedSize)
+                  << " encoded_mib=" << mib(*storedSize)
                   << " store_seconds=" << storeSeconds
                   << " store_mib_per_second="
-                  << mib(chunk.metadata.storedSize) / storeSeconds
+                  << mib(*storedSize) / storeSeconds
                   << " load_seconds=" << loadSeconds
                   << " load_mib_per_second="
-                  << mib(chunk.metadata.storedSize) / loadSeconds
+                  << mib(*storedSize) / loadSeconds
                   << " total_seconds=" << totalSeconds
                   << " peak_rss_mib=" << peakRssMiB()
                   << " store_gmp_encode_ms="

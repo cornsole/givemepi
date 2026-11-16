@@ -399,6 +399,16 @@
 
 [x] Concurrent Use of One Runtime-Storage Base Is Rejected (PR-0040)
 
+[x] Runtime Chunk Format 2 with At-Most-64-MiB Independently Checksummed Raw/LZ4 Records (PR-0049)
+
+[x] O(N) GMP-Limb Streaming with O(64 MiB) Auxiliary Memory per I/O Worker (PR-0049)
+
+[x] Format-1 Runtime Read Compatibility and Unchanged Checkpoint Format 1 (PR-0049)
+
+[x] Actual Stored-Byte Accounting after Synchronous and Asynchronous Publication (PR-0049)
+
+[x] 1.1 GiB Synthetic Logical P/Q/T Round-trip and 64/256 MiB Release Profiles (PR-0049)
+
 
 -----------------
 

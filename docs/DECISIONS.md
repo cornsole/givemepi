@@ -3154,3 +3154,48 @@ verification has an 8.617-second five-sample median. Parallel extraction raises
 peak memory: the measured full CLI path reached 498.8 MiB, so memory admission
 must account for every concurrent sample. Callers without a running scheduler
 retain deterministic sequential verification.
+
+## ADR-0065
+
+Date
+
+2026-11-16
+
+Status
+
+Accepted
+
+Title
+
+Segmented Runtime Chunks for Logical Nodes Larger Than 1 GiB
+
+Decision
+
+PR-0049 writes new ephemeral runtime chunks as format 2. One logical P/Q/T
+node remains one file and one index entry, but its canonical magnitudes are
+streamed between GMP limbs and records of at most 64 MiB. Every record carries
+its sequence, raw and stored lengths, raw-or-LZ4 encoding, and raw CRC32C.
+LZ4 output is retained only when smaller than the raw record. The file also
+has an incremental CRC32C.
+
+The writer publishes through a temporary file, file fsync, atomic rename,
+directory fsync, then index commit. New writes use format 2; reads accept
+runtime formats 1 and 2. The index remains format 1 with 64-bit totals.
+Checkpoint block and manifest formats remain version 1.
+
+Reason
+
+The one-billion-digit run produced a valid 88-block checkpoint frontier, then
+failed during merge because resident observation and format-1 storage built a
+single combined payload and passed it through a codec capped at 1 GiB. A
+larger single LZ4 call is also invalid because the block API uses signed
+32-bit lengths. Fixed-size records remove both limits without changing the
+logical node or checkpoint model.
+
+Consequences
+
+Runtime storage read and write time is O(N), with O(64 MiB) auxiliary memory
+per active I/O worker independent of logical node size. Segment corruption,
+reordering, truncation, and trailing bytes are rejected. Async completion and
+eviction accounting use the committed stored-byte total. Format-1 runtime
+chunks remain readable, but only format 2 supports totals above 1 GiB.

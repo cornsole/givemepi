@@ -1,15 +1,40 @@
 #include "storage/StorageMergeCoordinator.hpp"
 
+#include "checkpoint/GMPSerialization.hpp"
+
 #include "storage/BinaryNodeChunkAdapter.hpp"
 #include "progress/ProgressTracker.hpp"
 
 #include <set>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
 
 namespace pi::storage
 {
+
+namespace
+{
+
+std::uint64_t checkedResidentBytes(const binary::BinaryNode& node)
+{
+    std::uint64_t bytes = checkpoint::GMPSerialization::magnitudeSize(node.P());
+    const auto add = [&bytes](std::uint64_t value)
+    {
+        if (value > std::numeric_limits<std::uint64_t>::max() - bytes)
+        {
+            throw std::overflow_error("Runtime resident size overflow");
+        }
+        bytes += value;
+    };
+    add(checkpoint::GMPSerialization::magnitudeSize(node.Q()));
+    add(checkpoint::GMPSerialization::magnitudeSize(node.T()));
+    return bytes;
+}
+
+} // namespace
+
 
 StorageMergeCoordinator::StorageMergeCoordinator(
     StorageManager& manager,
@@ -50,8 +75,7 @@ void StorageMergeCoordinator::observeResidentNodes(
             level,
             computation_);
         const auto identity = ChunkIdentity::create(computation_, location);
-        const auto metadata = ChunkCodec::createMetadata(
-            identity, node.P(), node.Q(), node.T());
+        const std::uint64_t residentBytes = checkedResidentBytes(node);
         const ChunkId chunkId = identity.deterministicFilename();
         if (!identities.insert(chunkId).second)
         {
@@ -62,7 +86,7 @@ void StorageMergeCoordinator::observeResidentNodes(
         next.push_back(ResidentMergeNode{
             identity,
             chunkId,
-            metadata.uncompressedSize,
+            residentBytes,
             level,
             NodeLifecycle{},
             nodes.size() > 1 ? 1.0 : 0.0});
@@ -277,7 +301,6 @@ void StorageMergeCoordinator::spillAfterMergeLevel(
     {
         std::size_t index;
         AsyncWriteHandle handle;
-        std::uint64_t storedBytes;
     };
     std::vector<PendingWrite> pending;
     pending.reserve(plan.candidates.size());
@@ -301,22 +324,29 @@ void StorageMergeCoordinator::spillAfterMergeLevel(
                     manager_.policy().compression);
                 if (asyncWriter_ != nullptr)
                 {
-                    const auto storedBytes = chunk.metadata.storedSize;
                     asyncWriter_->waitForCapacity();
                     pending.push_back(PendingWrite{
                         index,
-                        asyncWriter_->submit(std::move(chunk)),
-                        storedBytes});
+                        asyncWriter_->submit(std::move(chunk))
+                    });
                     publishProgress(level);
                 }
                 else
                 {
                     try
                     {
+                        const ChunkIdentity identity = chunk.metadata.identity;
                         static_cast<void>(manager_.store(chunk));
+                        const auto storedBytes = manager_.storedSize(identity);
+                        if (!storedBytes.has_value())
+                        {
+                            throw std::logic_error(
+                                "Stored runtime chunk is missing from the index"
+                            );
+                        }
                         nodes[index].clearValues();
                         ++spillCount_;
-                        spilledBytes_ += chunk.metadata.storedSize;
+                        spilledBytes_ += *storedBytes;
                         if (!record.lifecycle.completeSpill())
                         {
                             throw std::logic_error(
@@ -351,11 +381,18 @@ void StorageMergeCoordinator::spillAfterMergeLevel(
                 throw std::runtime_error(
                     detail.value_or("asynchronous spill failed"));
             }
+            const auto storedBytes = write.handle.storedBytes();
+            if (!storedBytes.has_value())
+            {
+                throw std::logic_error(
+                    "Completed runtime spill has no stored byte count"
+                );
+            }
             nodes[write.index].clearValues();
             static_cast<void>(record.lifecycle.finishAsyncSpill(
                 AsyncWriteState::stored));
             ++spillCount_;
-            spilledBytes_ += write.storedBytes;
+            spilledBytes_ += *storedBytes;
         }
     }
     catch (...)
@@ -374,7 +411,7 @@ void StorageMergeCoordinator::spillAfterMergeLevel(
                 static_cast<void>(record.lifecycle.finishAsyncSpill(
                     AsyncWriteState::stored));
                 ++spillCount_;
-                spilledBytes_ += write.storedBytes;
+                spilledBytes_ += write.handle.storedBytes().value_or(0);
             }
             else
             {

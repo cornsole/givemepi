@@ -162,6 +162,42 @@
   verification SHA-256 remained
   `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
 
+## [0.14.0] - PR-0049
+
+### Added
+
+- Added runtime chunk format 2: one logical P/Q/T file contains ordered,
+  independently checksummed records of at most 64 MiB with per-record raw or
+  LZ4 encoding.
+- Added bounded GMP-limb streaming and deterministic segment, raw-fallback,
+  corruption, truncation, zero-value, and greater-than-1-GiB metadata tests.
+
+### Changed
+
+- New runtime writes use format 2 while reads and the format-1 index accept
+  runtime formats 1 and 2. Checkpoint format 1 is unchanged.
+- Runtime resident observation now uses magnitude-size arithmetic without
+  serialization or compression. Synchronous and asynchronous spill accounting
+  uses the stored-byte total returned after durable publication.
+- Advanced the CMake project version to 0.14.0.
+
+### Fixed
+
+- Fixed one-billion-digit merging failing with
+  `Compression output size is too large` when a logical runtime node exceeded
+  the format-1 1 GiB payload and LZ4 block limits.
+
+### Verification
+
+- Built all Debug targets and passed all 72 CTest targets with 13 jobs.
+- Release LZ4 cold round trips passed for compressible/incompressible 64 MiB
+  and 256 MiB profiles. A 1,127 MiB compressible logical node stored and
+  reloaded in 2.33 seconds with 4,512 MiB peak process RSS.
+- A 10,000,000-digit Release run retained canonical output SHA-256
+  `000ef6ea6a6996252017f7a7698d386bfb5fe9539493c7667cc99a6d6e96b6f1`
+  and verification SHA-256
+  `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
+
 ## [0.13.0] - PR-0036
 
 ### Added

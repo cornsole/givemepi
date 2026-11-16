@@ -73,13 +73,15 @@ void ChunkMetadata::validate() const
 {
     identity.validate();
 
-    if (formatVersion != chunkFormatVersion)
+    if (formatVersion != chunkFormatVersion
+        && formatVersion != segmentedChunkFormatVersion)
     {
         throw std::invalid_argument("Unsupported runtime chunk format version");
     }
 
-    if (uncompressedSize > maxChunkPayloadBytes
-        || storedSize > maxChunkPayloadBytes)
+    if (formatVersion == chunkFormatVersion
+        && (uncompressedSize > maxChunkPayloadBytes
+            || storedSize > maxChunkPayloadBytes))
     {
         throw std::invalid_argument("Runtime chunk size exceeds the limit");
     }

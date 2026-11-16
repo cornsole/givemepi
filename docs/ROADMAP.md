@@ -107,6 +107,7 @@ Storage
 [x] PR-0028 Concurrent Storage Pipeline Implementation
 [x] PR-0029 Measurement and Bottleneck Optimization
 [x] PR-0040 Runtime Storage Run Isolation
+[x] PR-0049 Segmented Runtime Chunk Storage beyond 1 GiB
 
 
 ----------------------

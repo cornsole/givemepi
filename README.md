@@ -471,6 +471,14 @@ Out-of-core 저장은 기본 활성화되어 `storage/`를 사용합니다. 기�
 storage 디렉터리를 동시에 사용하는 두 번째 프로세스는 명확한 오류로
 거부됩니다. Checkpoint 디렉터리와 파일은 이 정리 대상에 포함되지 않습니다.
 
+PR-0049부터 새 runtime chunk는 format 2로 기록합니다. 하나의 논리 P/Q/T
+node를 최대 64 MiB record로 나누고, 각 record를 독립적으로 LZ4 압축하거나
+압축 결과가 더 크면 raw로 저장합니다. GMP magnitude는 record buffer로 직접
+streaming하므로 전체 node 크기가 1 GiB를 넘어도 단일 거대 직렬화 buffer나
+LZ4 호출을 만들지 않습니다. 시간 복잡도는 O(N), I/O worker당 보조 메모리는
+O(64 MiB)입니다. 기존 runtime chunk format 1은 계속 읽을 수 있고 checkpoint
+format 1과 resume 호환성은 바뀌지 않습니다.
+
 
 ```bash
 ./build/pi-engine \

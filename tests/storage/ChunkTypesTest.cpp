@@ -94,7 +94,7 @@ int main()
                 ChunkChecksumAlgorithm::crc32c,
                 0,
                 CompressionAlgorithm::none,
-                2
+                3
             ));
         }))
     {

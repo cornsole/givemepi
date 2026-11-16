@@ -70,11 +70,18 @@ void ChunkIndex::add(const ChunkIndexEntry& entry)
     entry.identity.validate();
     if (entry.storageFile.empty() || entry.storageFile.find_first_of("/\\\0") != std::string::npos)
         throw std::invalid_argument("chunk index storage file must be a plain filename");
-    if (entry.formatVersion != chunkFormatVersion
+    if ((entry.formatVersion != chunkFormatVersion
+            && entry.formatVersion != segmentedChunkFormatVersion)
         || entry.checksumAlgorithm != ChunkChecksumAlgorithm::crc32c)
+    {
         throw std::invalid_argument("unsupported chunk index metadata");
-    if (entry.uncompressedSize > maxChunkPayloadBytes || entry.storedSize > maxChunkPayloadBytes)
+    }
+    if (entry.formatVersion == chunkFormatVersion
+        && (entry.uncompressedSize > maxChunkPayloadBytes
+            || entry.storedSize > maxChunkPayloadBytes))
+    {
         throw std::invalid_argument("chunk index size exceeds limit");
+    }
     if (entries_.contains(entry.identity))
         throw std::invalid_argument("duplicate chunk identity");
     for (const auto& [identity, existing] : entries_)

@@ -25,6 +25,7 @@ struct AsyncWriteOperation
     std::condition_variable changed;
     AsyncWriteLifecycle lifecycle;
     std::optional<Chunk> chunk;
+    std::optional<std::uint64_t> storedBytes;
 };
 
 std::string_view toString(AsyncWriteState state) noexcept
@@ -129,6 +130,16 @@ std::optional<std::string> AsyncWriteHandle::error() const
     if (!operation_) return std::nullopt;
     std::lock_guard lock(operation_->mutex);
     return operation_->lifecycle.error();
+}
+
+std::optional<std::uint64_t> AsyncWriteHandle::storedBytes() const noexcept
+{
+    if (!operation_)
+    {
+        return std::nullopt;
+    }
+    std::lock_guard lock(operation_->mutex);
+    return operation_->storedBytes;
 }
 
 void AsyncWriteHandle::wait() const
@@ -337,7 +348,16 @@ void AsyncChunkWriter::workerLoop()
             }
             {
                 std::lock_guard operationLock(operation->mutex);
+                const ChunkIdentity identity =
+                    operation->chunk->metadata.identity;
                 static_cast<void>(manager_.store(*operation->chunk));
+                operation->storedBytes = manager_.storedSize(identity);
+                if (!operation->storedBytes.has_value())
+                {
+                    throw std::logic_error(
+                        "Stored runtime chunk is missing from the index"
+                    );
+                }
                 static_cast<void>(operation->lifecycle.completeStored());
                 operation->chunk.reset();
             }

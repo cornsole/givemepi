@@ -49,7 +49,7 @@ ChunkId StorageManager::store(const Chunk& chunk)
 
     try
     {
-        static_cast<void>(store_.store(chunk));
+        const ChunkMetadata committed = store_.store(chunk);
         const auto indexPublishStarted = std::chrono::steady_clock::now();
         std::lock_guard lock(indexMutex_);
         if (timing_ != nullptr)
@@ -58,7 +58,7 @@ ChunkId StorageManager::store(const Chunk& chunk)
                 std::chrono::steady_clock::now() - indexPublishStarted);
         const auto indexCommitStarted = std::chrono::steady_clock::now();
         ChunkIndex next = index_;
-        next.add(chunk.metadata);
+        next.add(committed);
         publishIndex(next);
         if (timing_ != nullptr)
             StorageTiming::add(
@@ -116,6 +116,18 @@ bool StorageManager::contains(const ChunkIdentity& identity) const noexcept
             storageFile = index_.at(identity).storageFile;
     }
     return storageFile.has_value() && store_.contains(*storageFile);
+}
+
+std::optional<std::uint64_t> StorageManager::storedSize(
+    const ChunkIdentity& identity
+) const noexcept
+{
+    std::lock_guard lock(indexMutex_);
+    if (!index_.contains(identity))
+    {
+        return std::nullopt;
+    }
+    return index_.at(identity).storedSize;
 }
 
 bool StorageManager::remove(const ChunkIdentity& identity)
