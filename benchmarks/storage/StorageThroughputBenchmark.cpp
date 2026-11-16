@@ -156,12 +156,9 @@ int main(int argc, char* argv[])
         StorageTiming timing;
         StorageManager manager(policy, &timing);
         const auto storeStarted = std::chrono::steady_clock::now();
-        const ChunkId id = manager.store(chunk);
-        const auto storedSize = manager.storedSize(identity);
-        if (!storedSize.has_value())
-        {
-            throw std::runtime_error("stored chunk size is not indexed");
-        }
+        const ChunkMetadata committed = manager.store(chunk);
+        const ChunkId id = committed.identity.deterministicFilename();
+        const std::uint64_t storedSize = committed.storedSize;
         const auto storeFinished = std::chrono::steady_clock::now();
         std::optional<Chunk> loaded;
         StorageTiming measuredLoadTiming;
@@ -217,13 +214,13 @@ int main(int argc, char* argv[])
                   << " compression=" << toString(compression)
                   << " data_profile=" << toString(profile)
                   << " cache_mode=" << (warm ? "warm" : "cold")
-                  << " encoded_mib=" << mib(*storedSize)
+                  << " encoded_mib=" << mib(storedSize)
                   << " store_seconds=" << storeSeconds
                   << " store_mib_per_second="
-                  << mib(*storedSize) / storeSeconds
+                  << mib(storedSize) / storeSeconds
                   << " load_seconds=" << loadSeconds
                   << " load_mib_per_second="
-                  << mib(*storedSize) / loadSeconds
+                  << mib(storedSize) / loadSeconds
                   << " total_seconds=" << totalSeconds
                   << " peak_rss_mib=" << peakRssMiB()
                   << " store_gmp_encode_ms="

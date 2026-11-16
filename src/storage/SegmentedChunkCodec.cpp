@@ -627,6 +627,45 @@ ParsedRecord parseRecord(std::span<const std::uint8_t> header)
     return {sequence, uncompressedSize, storedSize, encoding, checksum};
 }
 
+constexpr std::size_t checksumPassBytes = 1024 * 1024;
+
+/// Smallest stored size of one record holding `raw` bytes. LZ4 cannot exceed
+/// a 255:1 ratio, so `ceil(raw / 256)` is a strict lower bound.
+std::uint64_t minimumStoredBytes(
+    std::uint64_t raw,
+    CompressionAlgorithm compression
+) noexcept
+{
+    return compression == CompressionAlgorithm::lz4 ? (raw + 255) / 256 : raw;
+}
+
+/// Lower bound of a valid file size for `uncompressed` magnitude bytes.
+/// Uses the largest record size, which minimizes the record count.
+/// Time and memory complexity: O(1).
+std::uint64_t minimumFileBytes(
+    std::uint64_t uncompressed,
+    CompressionAlgorithm compression
+)
+{
+    std::uint64_t minimum = SegmentedChunkCodec::headerSize;
+    if (uncompressed == 0)
+    {
+        return minimum;
+    }
+    const std::uint64_t segment = SegmentedChunkCodec::maxSegmentBytes;
+    const std::uint64_t records = (uncompressed - 1) / segment + 1;
+    const std::uint64_t lastRaw = uncompressed - (records - 1) * segment;
+    minimum = checkedAdd(
+        minimum,
+        records * SegmentedChunkCodec::recordHeaderSize
+    );
+    minimum = checkedAdd(
+        minimum,
+        (records - 1) * minimumStoredBytes(segment, compression)
+    );
+    return checkedAdd(minimum, minimumStoredBytes(lastRaw, compression));
+}
+
 } // namespace
 
 ChunkMetadata SegmentedChunkCodec::metadataFor(
@@ -772,8 +811,16 @@ ChunkMetadata SegmentedChunkCodec::write(
             encoding,
             segmentChecksum
         );
+        const auto fileWriteStarted = std::chrono::steady_clock::now();
         writeBytes(output, record);
         writeBytes(output, stored);
+        if (timing != nullptr)
+        {
+            StorageTiming::add(
+                timing->storeFileWriteNs,
+                std::chrono::steady_clock::now() - fileWriteStarted
+            );
+        }
         fileChecksum = checkpoint::CRC32C::calculate(record, fileChecksum);
         fileChecksum = checkpoint::CRC32C::calculate(stored, fileChecksum);
         storedPayload = checkedAdd(storedPayload, stored.size());
@@ -783,6 +830,7 @@ ChunkMetadata SegmentedChunkCodec::write(
 
     std::array<std::uint8_t, checksumSize> checksumBytes{};
     storeU32(checksumBytes, 0, fileChecksum);
+    const auto finalizeStarted = std::chrono::steady_clock::now();
     output.seekp(static_cast<std::streamoff>(checksumOffset));
     writeBytes(output, checksumBytes);
     output.flush();
@@ -790,6 +838,13 @@ ChunkMetadata SegmentedChunkCodec::write(
     if (!output)
     {
         throw std::runtime_error("Cannot finalize segmented chunk file");
+    }
+    if (timing != nullptr)
+    {
+        StorageTiming::add(
+            timing->storeFileWriteNs,
+            std::chrono::steady_clock::now() - finalizeStarted
+        );
     }
 
     return ChunkMetadata::create(
@@ -818,6 +873,16 @@ Chunk SegmentedChunkCodec::read(
     readBytes(input, header);
     const ParsedHeader parsed = parseHeader(header);
 
+    const std::uintmax_t fileSize = std::filesystem::file_size(path);
+    if (fileSize < minimumFileBytes(parsed.uncompressedSize, parsed.compression))
+    {
+        throw std::invalid_argument(
+            "Segmented chunk magnitudes exceed the file size"
+        );
+    }
+
+    // Verify the whole-file checksum before any value-sized GMP allocation,
+    // so a corrupted header cannot trigger an oversized allocation.
     auto checksumHeader = header;
     std::fill(
         checksumHeader.begin() + static_cast<std::ptrdiff_t>(checksumOffset),
@@ -825,14 +890,39 @@ Chunk SegmentedChunkCodec::read(
             + static_cast<std::ptrdiff_t>(checksumOffset + checksumSize),
         0
     );
-    const auto headerCrcStarted = std::chrono::steady_clock::now();
+    const auto fileCrcStarted = std::chrono::steady_clock::now();
     std::uint32_t fileChecksum = checkpoint::CRC32C::calculate(checksumHeader);
+    {
+        std::vector<std::uint8_t> buffer(checksumPassBytes);
+        while (input)
+        {
+            input.read(
+                reinterpret_cast<char*>(buffer.data()),
+                static_cast<std::streamsize>(buffer.size())
+            );
+            const auto count = static_cast<std::size_t>(input.gcount());
+            fileChecksum = checkpoint::CRC32C::calculate(
+                std::span<const std::uint8_t>(buffer).first(count),
+                fileChecksum
+            );
+        }
+    }
     if (timing != nullptr)
     {
         StorageTiming::add(
             timing->loadCrcNs,
-            std::chrono::steady_clock::now() - headerCrcStarted
+            std::chrono::steady_clock::now() - fileCrcStarted
         );
+    }
+    if (fileChecksum != parsed.checksum)
+    {
+        throw std::invalid_argument("Segmented chunk file checksum mismatch");
+    }
+    input.clear();
+    input.seekg(static_cast<std::streamoff>(headerSize));
+    if (!input)
+    {
+        throw std::runtime_error("Cannot rewind segmented chunk file");
     }
 
     CanonicalBuilder builder(parsed.signs, parsed.lengths);
@@ -881,16 +971,6 @@ Chunk SegmentedChunkCodec::read(
 
         stored.resize(current.storedSize);
         readBytes(input, stored);
-        const auto fileCrcStarted = std::chrono::steady_clock::now();
-        fileChecksum = checkpoint::CRC32C::calculate(record, fileChecksum);
-        fileChecksum = checkpoint::CRC32C::calculate(stored, fileChecksum);
-        if (timing != nullptr)
-        {
-            StorageTiming::add(
-                timing->loadCrcNs,
-                std::chrono::steady_clock::now() - fileCrcStarted
-            );
-        }
 
         std::span<const std::uint8_t> decoded;
         if (current.encoding == CompressionAlgorithm::none)
@@ -950,10 +1030,6 @@ Chunk SegmentedChunkCodec::read(
     if (input.peek() != std::char_traits<char>::eof())
     {
         throw std::invalid_argument("Trailing segmented chunk bytes");
-    }
-    if (fileChecksum != parsed.checksum)
-    {
-        throw std::invalid_argument("Segmented chunk file checksum mismatch");
     }
     if (timing != nullptr)
     {

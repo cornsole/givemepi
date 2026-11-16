@@ -409,6 +409,12 @@
 
 [x] 1.1 GiB Synthetic Logical P/Q/T Round-trip and 64/256 MiB Release Profiles (PR-0049)
 
+[x] Corrupted Format-2 Header Lengths Rejected before GMP Allocation by File-Size Bound and Whole-File CRC Pre-Pass (PR-0049-1)
+
+[x] `StorageManager::store` Returns Committed Metadata; Async Spill Byte Accounting Has No Second Index Lookup (PR-0049-1)
+
+[x] File-Write Timing Excludes Encoding for Formats 1 and 2 (PR-0049-1)
+
 
 -----------------
 

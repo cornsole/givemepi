@@ -348,16 +348,8 @@ void AsyncChunkWriter::workerLoop()
             }
             {
                 std::lock_guard operationLock(operation->mutex);
-                const ChunkIdentity identity =
-                    operation->chunk->metadata.identity;
-                static_cast<void>(manager_.store(*operation->chunk));
-                operation->storedBytes = manager_.storedSize(identity);
-                if (!operation->storedBytes.has_value())
-                {
-                    throw std::logic_error(
-                        "Stored runtime chunk is missing from the index"
-                    );
-                }
+                operation->storedBytes =
+                    manager_.store(*operation->chunk).storedSize;
                 static_cast<void>(operation->lifecycle.completeStored());
                 operation->chunk.reset();
             }

@@ -41,7 +41,10 @@ public:
     );
 
     /// Reads, validates, and reconstructs one complete format-2 file.
-    /// Segment CRC is verified before bytes enter the GMP destination.
+    /// Before any value-sized GMP allocation, the header magnitude total is
+    /// bounded by the file size and the whole-file CRC32C is verified in one
+    /// streaming pass; each segment CRC is verified before its bytes enter
+    /// the GMP destination. Throws std::invalid_argument for malformed input.
     /// Time complexity: O(N). Auxiliary memory: O(maxSegmentBytes).
     [[nodiscard]] static Chunk read(
         const std::filesystem::path& path,

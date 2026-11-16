@@ -162,6 +162,35 @@
   verification SHA-256 remained
   `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
 
+## [0.14.1] - PR-0049-1
+
+### Changed
+
+- `StorageManager::store` now returns the committed `ChunkMetadata`;
+  asynchronous and synchronous spill accounting use it directly. The
+  `StorageManager::storedSize` lookup added in PR-0049 is removed.
+- `storeFileWriteNs` measures only file writes again: format-1 encoding runs
+  before the timer, and the format-2 codec records only its own write calls.
+- Advanced the CMake project version to 0.14.1.
+
+### Fixed
+
+- Fixed a corrupted format-2 header length aborting the process through an
+  oversized GMP allocation. Before allocating, the reader bounds the header
+  magnitude total by the file size (LZ4 255:1 minimum per record) and
+  verifies the whole-file CRC32C in one streaming pass; both failures are
+  `std::invalid_argument`.
+- Fixed a successful asynchronous write being reported as failed when the same
+  identity was removed between store and a second index lookup.
+
+### Verification
+
+- Built all Debug targets and passed all 72 CTest targets with 13 jobs,
+  including new huge (`+2^62`) and one-byte corrupted P-length regressions.
+- Release LZ4 cold A/B against PR-0049, three samples each: 64 MiB
+  incompressible load 0.13-0.15 s versus 0.14 s, 256 MiB 0.44-0.45 s
+  versus 0.46-0.61 s; peak RSS unchanged at 832 and 1,071 MiB.
+
 ## [0.14.0] - PR-0049
 
 ### Added

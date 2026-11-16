@@ -97,7 +97,7 @@ int main()
 
     {
         StorageManager manager(policy);
-        const auto id = manager.store(chunk);
+        const auto id = manager.store(chunk).identity.deterministicFilename();
         const auto snapshot = manager.snapshot({{id, 128}});
         if (!manager.contains(identity) || snapshot.indexedChunks != 1
             || snapshot.residentBytes != 128 || !manager.load(identity).has_value())
@@ -160,7 +160,8 @@ int main()
         corruptPolicy.directory = corruptPath;
         const Chunk corruptChunk = makeChunk(computation, 0);
         StorageManager manager(corruptPolicy);
-        const auto id = manager.store(corruptChunk);
+        const auto id =
+            manager.store(corruptChunk).identity.deterministicFilename();
         ChunkStore rawStore(corruptPolicy);
         flipLastByte(rawStore.chunkPath(id));
 

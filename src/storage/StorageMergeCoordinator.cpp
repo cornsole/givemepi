@@ -335,18 +335,11 @@ void StorageMergeCoordinator::spillAfterMergeLevel(
                 {
                     try
                     {
-                        const ChunkIdentity identity = chunk.metadata.identity;
-                        static_cast<void>(manager_.store(chunk));
-                        const auto storedBytes = manager_.storedSize(identity);
-                        if (!storedBytes.has_value())
-                        {
-                            throw std::logic_error(
-                                "Stored runtime chunk is missing from the index"
-                            );
-                        }
+                        const std::uint64_t storedBytes =
+                            manager_.store(chunk).storedSize;
                         nodes[index].clearValues();
                         ++spillCount_;
-                        spilledBytes_ += *storedBytes;
+                        spilledBytes_ += storedBytes;
                         if (!record.lifecycle.completeSpill())
                         {
                             throw std::logic_error(

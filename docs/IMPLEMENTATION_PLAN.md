@@ -2568,6 +2568,48 @@ checkpoint format version 1 and the existing durable leaf frontier.
 Run the preserved billion-digit checkpoint frontier with the PR-0049 binary.
 Do not change checkpoint format 1 or treat runtime chunks as resume evidence.
 
+## PR-0049-1: Segmented Chunk Review Fixes
+
+### Status
+
+Completed on 2026-11-16. Committed as PR-0049-1; not pushed.
+
+### Fixed Design
+
+- P2: before any GMP limb allocation, `SegmentedChunkCodec::read` rejects a
+  header whose magnitude total cannot fit the file: each required record
+  needs its 20-byte header plus at least `ceil(raw / 255)` stored bytes (LZ4
+  maximum ratio; raw records need `raw`). It then streams the stored bytes
+  once to verify the file CRC32C, and only afterwards allocates and decodes.
+- P3-a: `StorageManager::store` returns the committed `ChunkMetadata`.
+  Async and synchronous spill accounting use it directly;
+  `StorageManager::storedSize` is removed.
+- P3-b: format-1 `ChunkCodec::encode` runs before `storeFileWriteNs` timing
+  starts.
+
+### Work Sequence
+
+1. Implement the P2 size bound and CRC pre-pass.
+2. Change `StorageManager::store` and migrate every caller, test, and
+   benchmark; remove `storedSize`.
+3. Move format-1 encoding out of the file-write timer.
+4. Add oversized-length header regressions to `SegmentedChunkCodecTest`.
+5. Debug build and CTest with 13 jobs; Release 64/256 MiB load benchmark.
+6. Update CHANGELOG `[0.14.1] - PR-0049-1`, CMake version 0.14.1, CHECKLIST,
+   and this plan. Commit as PR-0049-1.
+
+### Verification Results
+
+- Debug build and all 72 CTest targets passed with 13 jobs, including the
+  `+2^62` and one-byte corrupted P-length regressions.
+- Release LZ4 cold A/B against a PR-0049 build showed equal load time within
+  noise and unchanged peak RSS; the CRC pre-pass adds CRC time only.
+
+### Next Contributor TODO
+
+Run the preserved billion-digit checkpoint frontier with the PR-0049-1
+binary, then begin PR-0042.
+
 ## Future Plan: Bounded-Memory Large Calculation (PR-0043 to PR-0047)
 
 ### Status

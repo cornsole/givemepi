@@ -3199,3 +3199,41 @@ per active I/O worker independent of logical node size. Segment corruption,
 reordering, truncation, and trailing bytes are rejected. Async completion and
 eviction accounting use the committed stored-byte total. Format-1 runtime
 chunks remain readable, but only format 2 supports totals above 1 GiB.
+
+## ADR-0066
+
+Date
+
+2026-11-16
+
+Status
+
+Accepted
+
+Title
+
+Format-2 Runtime Chunk Reads Validate Before Allocating
+
+Decision
+
+PR-0049-1 amends ADR-0065. `SegmentedChunkCodec::read` first rejects a
+header whose magnitude total cannot fit the file size (record headers plus at
+least `ceil(raw / 256)` stored bytes per LZ4 record, or `raw` for raw
+records), then verifies the whole-file CRC32C in one streaming pass, and only
+afterwards allocates GMP limbs and decodes with per-segment CRC checks.
+`StorageManager::store` returns the committed metadata, which is the single
+source of stored-byte accounting.
+
+Reason
+
+The header lengths decide the GMP allocation size. A corrupted length
+previously reached `mpz_limbs_write` before any checksum, and GMP aborts the
+process on allocation failure instead of throwing.
+
+Consequences
+
+A corrupted runtime chunk is rejected with `std::invalid_argument` and never
+terminates the process. Reads stream the stored bytes twice; the Release A/B
+showed no measurable load-time regression because the second pass is
+sequential and cache-resident at tested sizes. The format-2 wire format is
+unchanged.

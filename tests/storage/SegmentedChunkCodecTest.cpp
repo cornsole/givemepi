@@ -57,6 +57,60 @@ bool rejects(const std::filesystem::path& path)
     return false;
 }
 
+bool rejectsAsInvalid(const std::filesystem::path& path)
+{
+    try
+    {
+        static_cast<void>(SegmentedChunkCodec::read(path));
+    }
+    catch (const std::invalid_argument&)
+    {
+        return true;
+    }
+    return false;
+}
+
+// Header offsets of the 64-bit big-endian total and P magnitude length.
+constexpr std::streamoff uncompressedSizeOffset = 84;
+constexpr std::streamoff pLengthOffset = 104;
+
+std::uint64_t readU64(std::fstream& file, std::streamoff offset)
+{
+    file.seekg(offset);
+    std::uint64_t value = 0;
+    for (int index = 0; index < 8; ++index)
+    {
+        value = (value << 8) | static_cast<std::uint8_t>(file.get());
+    }
+    return value;
+}
+
+void writeU64(std::fstream& file, std::streamoff offset, std::uint64_t value)
+{
+    file.seekp(offset);
+    for (int shift = 56; shift >= 0; shift -= 8)
+    {
+        file.put(static_cast<char>(value >> shift));
+    }
+}
+
+/// Copies `source` and adds `delta` to both the P length and the total, so
+/// the header stays self-consistent and only the file bound or CRC rejects it.
+std::filesystem::path withLargerPLength(
+    const std::filesystem::path& source,
+    const std::filesystem::path& target,
+    std::uint64_t delta
+)
+{
+    std::filesystem::copy_file(source, target);
+    std::fstream file(target, std::ios::binary | std::ios::in | std::ios::out);
+    const std::uint64_t pLength = readU64(file, pLengthOffset);
+    const std::uint64_t total = readU64(file, uncompressedSizeOffset);
+    writeU64(file, pLengthOffset, pLength + delta);
+    writeU64(file, uncompressedSizeOffset, total + delta);
+    return target;
+}
+
 } // namespace
 
 int main()
@@ -144,6 +198,22 @@ int main()
     if (!rejects(badOrder) || !rejects(truncated) || !rejects(trailing))
     {
         std::cerr << "Malformed segmented chunk was accepted\n";
+        return 1;
+    }
+
+    // A corrupted length must be rejected before any value-sized GMP
+    // allocation: a huge length by the file-size bound, a small change by
+    // the whole-file CRC pre-pass.
+    if (!rejectsAsInvalid(withLargerPLength(
+            path,
+            directory / "huge-length.chunk",
+            std::uint64_t{1} << 62))
+        || !rejectsAsInvalid(withLargerPLength(
+            path,
+            directory / "small-length.chunk",
+            1)))
+    {
+        std::cerr << "Corrupted segmented length was not rejected\n";
         return 1;
     }
 

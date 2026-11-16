@@ -176,15 +176,17 @@ ChunkMetadata ChunkStore::store(const Chunk& chunk)
     ChunkMetadata committed = chunk.metadata;
     try
     {
-        const auto fileWriteStarted = std::chrono::steady_clock::now();
         if (chunk.metadata.formatVersion
             == SegmentedChunkCodec::formatVersion)
         {
+            // The codec interleaves encoding and writing; it records only its
+            // own file-write time in storeFileWriteNs.
             committed = SegmentedChunkCodec::write(temp, chunk, timing_);
         }
         else if (chunk.metadata.formatVersion == ChunkCodec::formatVersion)
         {
             const auto encoded = ChunkCodec::encode(chunk, timing_);
+            const auto fileWriteStarted = std::chrono::steady_clock::now();
             std::ofstream output(temp, std::ios::binary);
             if (!output)
             {
@@ -199,17 +201,17 @@ ChunkMetadata ChunkStore::store(const Chunk& chunk)
             {
                 throw std::runtime_error("cannot write temporary chunk");
             }
+            if (timing_ != nullptr)
+            {
+                StorageTiming::add(
+                    timing_->storeFileWriteNs,
+                    std::chrono::steady_clock::now() - fileWriteStarted
+                );
+            }
         }
         else
         {
             throw std::invalid_argument("unsupported runtime chunk format");
-        }
-        if (timing_ != nullptr)
-        {
-            StorageTiming::add(
-                timing_->storeFileWriteNs,
-                std::chrono::steady_clock::now() - fileWriteStarted
-            );
         }
         const auto fileSyncStarted = std::chrono::steady_clock::now();
         syncFile(temp);
