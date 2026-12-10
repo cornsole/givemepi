@@ -58,6 +58,8 @@
 
 
 ### Changed
+- AGENTS.md: added the Scope Discipline Rule; agents propose, rather than
+  execute, any action beyond the explicit request.
 - Extended progress instrumentation through splitting, weighted merging,
   fixed-point finalization, output writing, and optional final verification.
   Disabled stages are excluded from the end-to-end work plan.

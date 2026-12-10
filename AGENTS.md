@@ -303,6 +303,20 @@ Rules:
 
 # AI Collaboration Rules
 
+## Scope Discipline Rule
+
+Execute only what the user explicitly requested.
+
+If an action goes beyond the request, even slightly (extra fixes, cleanup,
+file moves or restores, pushes, config or system changes, scope expansion
+of a reviewed finding), do not execute it. Propose it to the user with:
+
+- what the action is
+- why it seems needed
+- risk of doing it and of not doing it
+
+Execute it only after explicit user approval.
+
 ## Planning Document Rule
 
 Agent-authored implementation plans belong in:
