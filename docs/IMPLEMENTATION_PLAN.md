@@ -2610,6 +2610,93 @@ Completed on 2026-11-16. Committed as PR-0049-1; not pushed.
 Run the preserved billion-digit checkpoint frontier with the PR-0049-1
 binary, then begin PR-0042.
 
+## PR-0050: toml++ Git Submodule Registration
+
+### Status
+
+Completed on 2026-12-11. Committed as PR-0050; push together with PR-0051.
+CI checkout uses `submodules: true` and drops `libtomlplusplus-dev`
+(approved during implementation, because the new configure check would
+otherwise fail CI that relied on the system package).
+
+### Problem
+
+`third_party/tomlplusplus` is tracked as a gitlink at
+`a43ad3787293f4a46b1d70c0924b5a25d10e79fc` without `.gitmodules`. A fresh
+clone leaves the directory empty, `git submodule update --init` cannot map
+it, and the build fails on a new machine (observed on arm64).
+
+### Fixed Design
+
+- Add `.gitmodules` mapping `third_party/tomlplusplus` to
+  `https://github.com/marzer/tomlplusplus.git`. The pinned commit is unchanged.
+- CMake stops at configure time with a `FATAL_ERROR` that names
+  `git submodule update --init third_party/tomlplusplus` when
+  `third_party/tomlplusplus/include/toml++/toml.hpp` is missing.
+- README build steps use `git clone --recurse-submodules` and document the
+  command for an existing clone.
+- `scripts/install-tomlpp.sh` is out of scope; its options are explained to
+  the user after PR-0051.
+
+### Work Sequence
+
+1. Add `.gitmodules`.
+2. Add the CMake configure-time check.
+3. Update the README build section.
+4. Verify: a fresh `--recurse-submodules` clone configures and builds
+   `pi-engine` with 13 jobs; a clone without the submodule fails with the new
+   message.
+5. Update CHANGELOG `[0.14.2] - PR-0050`, CMake version 0.14.2, CHECKLIST,
+   this plan, and ADR-0067. Commit as PR-0050.
+
+## PR-0051: ARMv8 Hardware CRC32C
+
+### Status
+
+Approved on 2026-12-11. Starts after PR-0050. Commit only after the arm64
+benchmark result is recorded; push together with PR-0050.
+
+### Problem
+
+`CRC32C::calculate` uses SSE4.2 on x86 and a byte-wise table elsewhere. On
+the user's arm64 machine the 64 MiB storage benchmark spent 345.62 ms in
+load CRC versus 15-21 ms on x86, about half of the load time.
+
+### Fixed Design
+
+- Add an aarch64 path in `src/checkpoint/CRC32C.cpp` using `<arm_acle.h>`
+  `__crc32cd/__crc32cw/__crc32ch/__crc32cb`, enabled per function with the
+  `crc` target attribute so global build flags stay unchanged.
+- Dispatch: compile-time `__ARM_FEATURE_CRC32` always uses hardware; Linux
+  aarch64 otherwise checks `getauxval(AT_HWCAP) & HWCAP_CRC32` once; other
+  systems keep the table path.
+- The public API, checksum values, and every on-disk format are unchanged.
+  Single dependency chain, as on x86; interleaved streams are out of scope.
+- `CRC32CTest` compares against an independent bitwise reference over lengths
+  0-1,100, start offsets 0-7, and arbitrary segment splits.
+- New `crc32c-benchmark` (`benchmarks/checkpoint/CRC32CBenchmark.cpp`,
+  `ENABLE_BENCHMARKS` only) reports CRC32C throughput for a given buffer size.
+
+### Work Sequence
+
+1. Implement the aarch64 path and dispatch.
+2. Extend `CRC32CTest` with the reference cross-check.
+3. Add `crc32c-benchmark` and its CMake target.
+4. Document `CRC32C::calculate` (purpose, input, output, complexity,
+   hardware conditions).
+5. x86: Debug build and CTest with 13 jobs; Release `crc32c-benchmark`.
+6. arm64 (user): Debug CTest, `crc32c-benchmark`, and the 64 MiB
+   `storage-throughput-benchmark`, before and after, three runs each.
+7. Update CHANGELOG `[0.14.3] - PR-0051`, CMake version 0.14.3, CHECKLIST,
+   this plan, ADR-0068, and OPTIMIZATION.md with the measurements. Commit as
+   PR-0051, then push PR-0050 and PR-0051 together.
+
+### Next Contributor TODO
+
+After PR-0051 is pushed: explain the `scripts/install-tomlpp.sh` options to
+the user, then plan item B (storage store/load timing breakdown gaps and
+overlaps) for approval.
+
 ## Future Plan: Bounded-Memory Large Calculation (PR-0043 to PR-0047)
 
 ### Status

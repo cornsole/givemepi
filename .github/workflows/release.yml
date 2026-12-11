@@ -79,8 +79,8 @@ jobs:
           sudo apt-get install -y cmake g++ libgmp-dev liblz4-dev
 
       - name: Populate vendored toml++ at the pinned gitlink commit
-        # third_party/tomlplusplus is recorded as a gitlink without .gitmodules,
-        # so checkout leaves it empty. Fetch exactly the commit pinned in HEAD.
+        # Checkout does not fetch submodules here. Fetch exactly the commit
+        # pinned in HEAD so the source archive bundles that toml++ copy.
         run: |
           set -euo pipefail
 

@@ -78,6 +78,8 @@
 
 [x] PR-0036 Verification Gate (checkout and extracted Release builds, 69/69 Debug CTest twice, archive/checksum validation, actionlint and tag-gate checks)
 
+[x] toml++ Registered as a Pinned Git Submodule; CMake Fails Early with the Init Command; CI Uses the Vendored Copy (PR-0050)
+
 [ ] Replace Side-Effecting `assert` Test Contracts so Release CTest Is Meaningful
 
 

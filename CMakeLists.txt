@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(
     PiEngine
-    VERSION 0.14.1
+    VERSION 0.14.2
     DESCRIPTION "High Performance Pi Calculator"
     LANGUAGES CXX
 )
@@ -51,6 +51,15 @@ option(ENABLE_BENCHMARKS "Build standalone benchmark executables" OFF)
 
 find_library(LZ4_LIBRARY NAMES lz4 REQUIRED)
 link_libraries(${LZ4_LIBRARY})
+
+# toml++ is a pinned Git submodule (see .gitmodules). Stop before generating
+# targets when it was not checked out, instead of failing at compile time.
+if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include/toml++/toml.hpp")
+    message(FATAL_ERROR
+        "toml++ is missing in third_party/tomlplusplus. Run from the project root:\n"
+        "  git submodule update --init third_party/tomlplusplus\n"
+        "or clone with: git clone --recurse-submodules <repository>")
+endif()
 
 
 if(ENABLE_ASAN)

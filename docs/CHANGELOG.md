@@ -164,6 +164,35 @@
   verification SHA-256 remained
   `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
 
+## [0.14.2] - PR-0050
+
+### Added
+
+- Added `.gitmodules` registering `third_party/tomlplusplus` as a Git
+  submodule at the unchanged pinned commit `a43ad37`.
+
+### Changed
+
+- CMake stops at configure time with the `git submodule update --init`
+  command when the vendored toml++ header is missing.
+- CI checks out submodules and no longer installs `libtomlplusplus-dev`, so
+  it builds against the pinned vendored copy.
+- README build steps use `git clone --recurse-submodules`.
+- Corrected the release workflow comment about `.gitmodules`.
+- Advanced the CMake project version to 0.14.2.
+
+### Fixed
+
+- Fixed fresh clones leaving `third_party/tomlplusplus` empty with no
+  submodule mapping, which broke builds on new machines.
+
+### Verification
+
+- Fresh local clone: configure without the submodule failed with the new
+  message; `git submodule update --init` checked out `a43ad37`; Release
+  `pi-engine` built with 13 jobs and verified a 1,000-digit run.
+- Both workflow files parse as YAML.
+
 ## [0.14.1] - PR-0049-1
 
 ### Changed

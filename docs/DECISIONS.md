@@ -3237,3 +3237,35 @@ terminates the process. Reads stream the stored bytes twice; the Release A/B
 showed no measurable load-time regression because the second pass is
 sequential and cache-resident at tested sizes. The format-2 wire format is
 unchanged.
+
+## ADR-0067
+
+Date
+
+2026-12-11
+
+Status
+
+Accepted
+
+Title
+
+toml++ Is a Pinned Git Submodule and the Only Build Source
+
+Decision
+
+PR-0050 registers `third_party/tomlplusplus` in `.gitmodules` at the existing
+pinned commit. CMake fails at configure time when the vendored header is
+missing, and CI checks out submodules instead of installing
+`libtomlplusplus-dev`.
+
+Reason
+
+The gitlink existed without a mapping, so fresh clones were empty and could
+not be initialized. CI silently compiled against the distribution package,
+a different toml++ version than releases.
+
+Consequences
+
+Every build uses the same toml++ commit. Existing clones run
+`git submodule update --init third_party/tomlplusplus` once.

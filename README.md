@@ -263,7 +263,21 @@ Binary Splitting 진행량은 각 term이 아니라 leaf block 전체가 완료�
 - POSIX thread 지원 환경
 - Git
 
-`toml++`는 `third_party/tomlplusplus`에 포함되어 있습니다.
+`toml++`는 `third_party/tomlplusplus`에 고정 커밋 Git 서브모듈로 포함되어
+있습니다. 새로 받을 때는 서브모듈을 함께 받습니다.
+
+```bash
+git clone --recurse-submodules https://github.com/cornsole/givemepi.git
+```
+
+서브모듈 없이 이미 받았다면 프로젝트 루트에서 다음을 한 번 실행합니다.
+
+```bash
+git submodule update --init third_party/tomlplusplus
+```
+
+서브모듈이 비어 있으면 CMake configure 단계에서 위 명령을 안내하며
+중단합니다.
 
 프로젝트 루트에서 실행합니다.
 
