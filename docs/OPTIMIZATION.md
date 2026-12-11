@@ -108,3 +108,23 @@ cmake -S . -B build-benchmark \
 cmake --build build-benchmark --target chudnovsky-benchmark
 ./build-benchmark/chudnovsky-benchmark
 ```
+
+## PR-0051 ARMv8 Hardware CRC32C
+
+`crc32c-benchmark 64 5` (best of five passes over 64 MiB) and the 64 MiB LZ4
+cold incompressible `storage-throughput-benchmark`, three runs each.
+
+| Machine | CRC32C path | Table baseline | Speedup |
+| --- | ---: | ---: | ---: |
+| x86 Core Ultra 9 185H (SSE4.2) | 9,868-10,611 MiB/s | 472-478 MiB/s | 20.7-22.2x |
+| arm64 Neoverse-N1 (ARMv8 CRC) | 8,840-8,905 MiB/s | 402-404 MiB/s | 21.9-22.2x |
+
+| arm64 storage 64 MiB | Before | After |
+| --- | ---: | ---: |
+| load CRC | 276.82-285.62 ms | 13.61-16.47 ms |
+| load | 0.53-0.55 s | 0.29-0.37 s |
+| store | 0.69-0.71 s | 0.45-0.51 s |
+
+The arm64 build used GCC 13.3 with generic `-O3` (no `-mcpu`), so the
+run-time `AT_HWCAP` dispatch was exercised. Both machines produced checksum
+`0xf62cb33f`.

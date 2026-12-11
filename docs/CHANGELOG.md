@@ -164,6 +164,35 @@
   verification SHA-256 remained
   `46059c61a4de67d6c916fa958168789da324a03ee8a85c30e9ca292c3712eb25`.
 
+## [0.14.3] - PR-0051
+
+### Added
+
+- Added an ARMv8 hardware CRC32C path (`__crc32cd/cw/ch/cb`) for
+  little-endian AArch64. It is used unconditionally when built with
+  `__ARM_FEATURE_CRC32`, otherwise on Linux when `AT_HWCAP` reports CRC32;
+  other systems keep the table path. Checksums and file formats are unchanged.
+- Added `crc32c-benchmark` (`ENABLE_BENCHMARKS`), comparing `CRC32C::calculate`
+  with the byte-wise table baseline on the same buffer.
+- `CRC32CTest` cross-checks every path against an independent bitwise
+  reference over lengths 0-1,100, offsets 0-7, seeded input, and all split
+  points of a 1,100-byte buffer.
+
+### Changed
+
+- Documented `CRC32C::calculate` purpose, input, output, hardware use, and
+  complexity.
+- Advanced the CMake project version to 0.14.3.
+
+### Verification
+
+- x86: Debug CTest 72/72 with 13 jobs.
+- arm64 Neoverse-N1 (GCC 13.3, no `-mcpu`): `CRC32CTest` passed; CRC32C
+  8,840-8,905 MiB/s versus 402-404 MiB/s table (about 22x), checksum equal
+  to x86. 64 MiB storage load CRC fell from 276.82-285.62 ms to
+  13.61-16.47 ms and load time from 0.53-0.55 s to 0.29-0.37 s.
+- `CPUFeaturesTest` fails on arm64 (pre-existing x86 CPUID assumption).
+
 ## [0.14.2] - PR-0050
 
 ### Added

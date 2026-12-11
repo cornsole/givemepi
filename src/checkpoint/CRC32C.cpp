@@ -10,6 +10,25 @@
 #define PI_CRC32C_HAS_SSE42 1
 #endif
 
+// Little-endian AArch64 only: the 64/32/16-bit CRC instructions consume
+// memcpy-loaded words in memory byte order.
+#if defined(__aarch64__) && !defined(__AARCH64EB__) \
+    && (defined(__GNUC__) || defined(__clang__))
+#include <arm_acle.h>
+#if !defined(__ARM_FEATURE_CRC32) && defined(__linux__)
+#include <sys/auxv.h>
+#ifndef HWCAP_CRC32
+#define HWCAP_CRC32 (1UL << 7)
+#endif
+#endif
+#define PI_CRC32C_HAS_ARM_CRC 1
+#if defined(__clang__)
+#define PI_CRC32C_ARM_CRC_TARGET __attribute__((target("crc")))
+#else
+#define PI_CRC32C_ARM_CRC_TARGET __attribute__((target("+crc")))
+#endif
+#endif
+
 
 namespace pi::checkpoint
 {
@@ -92,6 +111,56 @@ bool hasSse42() noexcept
 }
 #endif
 
+#if defined(PI_CRC32C_HAS_ARM_CRC)
+PI_CRC32C_ARM_CRC_TARGET
+std::uint32_t calculateArmCrc(
+    std::span<const std::uint8_t> bytes,
+    std::uint32_t previous
+) noexcept
+{
+    std::uint32_t checksum = previous ^ 0xFFFFFFFFU;
+    std::size_t offset = 0;
+
+    while (bytes.size() - offset >= sizeof(std::uint64_t))
+    {
+        std::uint64_t word = 0;
+        std::memcpy(&word, bytes.data() + offset, sizeof(word));
+        checksum = __crc32cd(checksum, word);
+        offset += sizeof(word);
+    }
+    if (bytes.size() - offset >= sizeof(std::uint32_t))
+    {
+        std::uint32_t word = 0;
+        std::memcpy(&word, bytes.data() + offset, sizeof(word));
+        checksum = __crc32cw(checksum, word);
+        offset += sizeof(word);
+    }
+    if (bytes.size() - offset >= sizeof(std::uint16_t))
+    {
+        std::uint16_t word = 0;
+        std::memcpy(&word, bytes.data() + offset, sizeof(word));
+        checksum = __crc32ch(checksum, word);
+        offset += sizeof(word);
+    }
+    if (offset < bytes.size())
+        checksum = __crc32cb(checksum, bytes[offset]);
+
+    return checksum ^ 0xFFFFFFFFU;
+}
+
+bool hasArmCrc() noexcept
+{
+#if defined(__ARM_FEATURE_CRC32)
+    return true;
+#elif defined(__linux__)
+    static const bool available = (::getauxval(AT_HWCAP) & HWCAP_CRC32) != 0;
+    return available;
+#else
+    return false;
+#endif
+}
+#endif
+
 } // namespace
 
 
@@ -102,6 +171,9 @@ std::uint32_t CRC32C::calculate(
 {
 #if defined(PI_CRC32C_HAS_SSE42)
     if (hasSse42()) return calculateSse42(bytes, previous);
+#endif
+#if defined(PI_CRC32C_HAS_ARM_CRC)
+    if (hasArmCrc()) return calculateArmCrc(bytes, previous);
 #endif
 
     std::uint32_t checksum = previous ^ 0xFFFFFFFFU;

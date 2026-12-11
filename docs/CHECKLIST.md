@@ -485,6 +485,10 @@
 
 [x] CRC
 
+[x] ARMv8 Hardware CRC32C with Compile-Time or `AT_HWCAP` Dispatch; Independent Bitwise Reference Cross-Check; `crc32c-benchmark` (PR-0051)
+
+[ ] `CPUFeaturesTest` Fails on AArch64 (expects x86 CPUID; pre-existing, found during PR-0051)
+
 -----------------
 
 ## Progress

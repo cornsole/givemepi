@@ -3269,3 +3269,37 @@ Consequences
 
 Every build uses the same toml++ commit. Existing clones run
 `git submodule update --init third_party/tomlplusplus` once.
+
+## ADR-0068
+
+Date
+
+2026-12-11
+
+Status
+
+Accepted
+
+Title
+
+CRC32C Uses ARMv8 CRC Instructions on AArch64
+
+Decision
+
+PR-0051 adds an AArch64 CRC32C path using the ACLE `__crc32c*` intrinsics,
+compiled per function with the `crc` target attribute. It is selected at
+compile time by `__ARM_FEATURE_CRC32`, or once at run time on Linux through
+`AT_HWCAP`. Big-endian AArch64 and non-Linux systems without the compile-time
+feature keep the table path.
+
+Reason
+
+The table path made CRC about half of the arm64 runtime storage load time
+(about 280 ms per 64 MiB). Global `-mcpu` flags would make binaries
+non-portable across ARM cores.
+
+Consequences
+
+arm64 CRC32C runs about 22x faster with identical checksums, so checkpoint and
+storage formats are unaffected. Intrinsics are not assembly, so the AGENTS.md
+assembly scope is unchanged.

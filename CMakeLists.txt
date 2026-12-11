@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(
     PiEngine
-    VERSION 0.14.2
+    VERSION 0.14.3
     DESCRIPTION "High Performance Pi Calculator"
     LANGUAGES CXX
 )
@@ -160,6 +160,13 @@ if(ENABLE_BENCHMARKS)
 
     target_include_directories(storage-throughput-benchmark PRIVATE include)
     target_link_libraries(storage-throughput-benchmark PRIVATE gmp)
+
+    add_executable(crc32c-benchmark
+        benchmarks/checkpoint/CRC32CBenchmark.cpp
+        src/checkpoint/CRC32C.cpp
+    )
+
+    target_include_directories(crc32c-benchmark PRIVATE include)
 
     add_executable(chudnovsky-benchmark
         benchmarks/chudnovsky/ChudnovskyBenchmark.cpp

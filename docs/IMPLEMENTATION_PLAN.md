@@ -2653,8 +2653,7 @@ it, and the build fails on a new machine (observed on arm64).
 
 ### Status
 
-Approved on 2026-12-11. Starts after PR-0050. Commit only after the arm64
-benchmark result is recorded; push together with PR-0050.
+Completed on 2026-12-11. Committed as PR-0051; pushed together with PR-0050.
 
 ### Problem
 
@@ -2690,6 +2689,21 @@ load CRC versus 15-21 ms on x86, about half of the load time.
 7. Update CHANGELOG `[0.14.3] - PR-0051`, CMake version 0.14.3, CHECKLIST,
    this plan, ADR-0068, and OPTIMIZATION.md with the measurements. Commit as
    PR-0051, then push PR-0050 and PR-0051 together.
+
+### Verification Results
+
+- x86 (Core Ultra 9 185H): Debug CTest 72/72 with 13 jobs;
+  `crc32c-benchmark 64 5` hardware 9,868-10,611 MiB/s, table 472-478 MiB/s.
+- AArch64 cross syntax check with clang: generic build emits
+  `crc32c[xwhb]` plus `getauxval`; `+crc` build emits the instructions only.
+- arm64 (Neoverse-N1, 2 vCPU, GCC 13.3, generic `-O3` without `-mcpu`):
+  `CRC32CTest` passed; `crc32c-benchmark 64 5` hardware 8,840-8,905 MiB/s
+  versus table 402-404 MiB/s (21.9-22.2x), checksum `0xf62cb33f` equal to
+  x86. Storage 64 MiB LZ4 cold incompressible, three runs before -> after:
+  load CRC 276.82-285.62 -> 13.61-16.47 ms, load 0.53-0.55 -> 0.29-0.37 s,
+  store 0.69-0.71 -> 0.45-0.51 s.
+- `CPUFeaturesTest` fails on arm64 because it requires x86 CPUID; it is
+  unchanged by this PR and recorded as a separate CHECKLIST item.
 
 ### Next Contributor TODO
 
